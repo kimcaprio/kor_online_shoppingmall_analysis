@@ -1,7 +1,259 @@
-# kor_online_shoppingmall_analysis
+한국 남성 의류 온라인 쇼핑몰 — 시장 분석 & 데이터 활용 방안 (요약 MD)
 
-# kor_online_shoppingmall_analysis
+작성 원칙
+
+아래 항목은 “필수 정보”만 담았습니다.
+
+수치·정책처럼 변동 가능성이 있는 내용은 확실하지 않음으로 표기하거나 출처를 함께 명시했습니다.
+
+추정·가정이 필요한 경우 **(추측입니다)**로 구분했습니다.
+
+1) 프로젝트 목적·범위
+
+목적: 남성 모던/오피스 캐주얼 중심 온라인몰 창업을 위한 데이터 기반 의사결정 체계 마련
+
+범위: B2C(쿠팡, 네이버 스마트스토어, 무신사, 지그재그) + B2B(동대문 도매 등)
+
+핵심 과제: 상품기획/가격비교/수요예측/가격·프로모션 전략/쿠폰 효과 분석
+
+기술 스택(권장): Python · FastAPI/Streamlit · LangChain · LangGraph · Pinecone · MySQL/PostgreSQL
+
+2) 데이터 소스(필수/선택)
+
+주의: 각 소스의 API 정책·호출한도는 수시 변경 가능 → 실제 연동 전 최신 문서 확인 필요(확실하지 않음)
+
+A. 공식 통계·산업 리포트 (거시 지표)
+
+통계청 온라인쇼핑 동향: 시장 규모/성장률 파악 (과거 수치는 연도별 변동, 확실하지 않음)
+
+https://kosis.kr
+ / https://kostat.go.kr
+
+한국패션산업협회, KOTRA, 소상공인진흥원 등 패션·소비 트렌드 리포트(PDF)
+
+https://www.koreafashion.org
+ / https://www.kotra.or.kr
+
+B. 검색·행태 데이터
+
+네이버 데이터랩 쇼핑인사이트 (웹UI & Open API): 카테고리/키워드 트렌드, 성·연령 필터
+
+https://datalab.naver.com
+ / 개발가이드: https://developers.naver.com
+ (호출한도·인증 정책 변동 가능 – 확실하지 않음)
+
+구글 트렌드: 범검색 트렌드 보조
+
+https://trends.google.com
+
+C. 상품 메타·가격·랭킹
+
+네이버 쇼핑 검색 API: 상품명/가격(최저·최고)/브랜드/카테고리/판매몰 등
+
+https://developers.naver.com
+ (일일 호출한도·승인 필요 – 확실하지 않음)
+
+무신사 월간 랭킹/리포트: 카테고리/성별 Top N, 기획전·프로모션
+
+https://www.musinsa.com
+ (페이지 구조 변동 가능 – 확실하지 않음)
+
+쿠팡 파트너스 API(상품 검색), 크롤링 서비스(Apify 등)
+
+https://partners.coupang.com
+ / https://apify.com
+ (약관·로봇배제 준수 필요)
+
+D. B2B(도매/소싱)
+
+동대문 도매 플랫폼(예: 신상마켓) 트렌드·주문 상위 아이템 (공개 API 불명 – 확실하지 않음)
+
+제휴/협의 또는 제한적 크롤링(법적·약관 준수 필수)
+
+https://sinsang.market
+ (예시 링크)
+
+E. 거래·고객 데이터셋(상업/공개)
+
+KDX 한국데이터거래소: 카테고리/브랜드/가격/구매채널/인구통계 포함된 거래 데이터(유료 가능)
+
+https://www.kdx.kr
+ (제공 범위·스키마는 상품별 상이 – 확실하지 않음)
+
+3) 플랫폼별 수집 요령(요약)
+
+쿠팡: 공식 공개상품 API 제한적 → 파트너스 API 또는 합법적 크롤링(가격·할인·리뷰·배송정보)
+
+네이버 스마트스토어: 네이버 쇼핑 검색 API로 mallName 기반 스토어 식별·가격/이미지/카테고리 활용
+
+무신사: 월간 랭킹·카테고리 리스트 · (합법 범위 내) 상품 목록·리뷰 메타 수집
+
+지그재그: 공개 지표·보도자료 중심(남성 카테고리 커버리지 확실하지 않음)
+
+B2B(동대문): 제휴 우선, API 미공개 시 계약 기반 데이터 확보
+
+4) 저장·모델링(최소 스키마)
+
+정형 DB(MySQL/PostgreSQL)
+
+products(product_id, title, brand, category, platform, price, discount_rate, url, collected_at)
+
+sales(platform, date, product_id, units, revenue) (KDX/내부 매출 연동 시)
+
+price_history(product_id, platform, date, price, coupon_price, stock?)
+
+비정형(텍스트) + 벡터 DB(Pinecone)
+
+문서 저장소(리뷰/상품설명/리포트) → 임베딩 후 pinecone_index 저장
+
+metadata 예: {source, platform, product_id, brand, date}
+
+이미지/파일
+
+원본은 S3/Cloud Storage에 저장, DB에는 image_url / file_url만 보관
+
+5) 애플리케이션 아키텍처(요약)
+
+UI: Streamlit(빠른 프로토타입) 또는 React(Chart.js)
+
+API: FastAPI(질의 처리, 인증, 캐싱)
+
+엔진: LangChain(+LangGraph)
+
+SQL 도구: 판매/가격/랭킹 → 집계/비교
+
+RAG 도구: 리뷰/리포트 근거 추출
+
+하이브리드: SQL 결과 + RAG 근거 결합 답변
+
+DB: MySQL/PostgreSQL(정형), Pinecone(임베딩)
+
+수집기: 네이버/쿠팡 API, 합법 크롤러, 배치(Cron) + 온디맨드
+
+요청 흐름(간단)
+사용자 질문 → 라우팅(SQL vs RAG vs 혼합) →
+
+SQL: 집계/순위/추이 반환
+
+RAG: 리뷰/리포트 스니펫 검색
+→ LLM 응답 생성(설명 + 표/그래프 데이터) → UI 표시
+
+6) 대표 분석 시나리오(실전용)
+
+가격 비교: 동일/유사 상품의 플랫폼별 최저·평균·할인가 비교, 쿠폰 효과
+
+수요 예측(추측입니다): 네이버 트렌드 + 과거 판매량 ARIMA/Prophet → 카테고리 월별 판매 예측
+
+프로모션 효과: 행사 전/중/후 가격·판매량·리뷰감성 변화
+
+리뷰 인사이트: 품질·핏·배송·CS 키워드 추출(RAG) → 기획/CS 개선 포인트 도출
+
+입점 전략(B2C/B2B): 채널별 강세 카테고리·가격대 분포 비교
+
+7) 초기 MVP 체크리스트
+
+ 네이버 개발자 등록 & Client ID/Secret 발급
+
+ Pinecone 프로젝트/Index 생성(차원 수 임베딩 모델에 맞춤)
+
+ DB 스키마 생성(최소 3개 테이블)
+
+ 수집 배치(Cron, 일 1회) + 온디맨드 API
+
+ 질의 라우팅 규칙(“판매/가격”→SQL, “리뷰/이유”→RAG)
+
+ 기본 대시보드(가격추이 라인차트, Top N 바차트, 표)
+
+8) 보안·법적 유의
+
+각 플랫폼 이용약관/로봇배제 준수(무단 크롤링 금지 구역 확인)
+
+API 키·토큰은 서버 측 환경변수로 관리(클라이언트 노출 금지)
+
+외부 리포트/이미지 저작권·라이선스 준수, 출처 기록
+
+개인정보(리뷰 ID 등) 비식별화 원칙
+
+9) 환경변수(예시)
+OPENAI_API_KEY=...
+PINECONE_API_KEY=...
+PINECONE_ENVIRONMENT=...
+NAVER_CLIENT_ID=...
+NAVER_CLIENT_SECRET=...
+DB_URI=mysql+pymysql://user:pw@host:3306/fashion
+
+10) 폴더 구조(최소)
+project/
+├─ app.py                # Streamlit 또는 FastAPI 진입
+├─ qa_engine/            # 라우팅/SQL/RAG/LLM 체인
+├─ ingestion/            # API 호출·파서·배치
+├─ models/               # schema.sql / ORM(선택)
+├─ vectorstore/          # 임베딩·Pinecone 클라이언트
+├─ data/                 # 초기 CSV/샘플
+└─ .env                  # 환경변수(로컬)
+
+11) 간단 코드 스니펫(요약형)
+
+네이버 쇼핑 검색 API 호출(요약)
+
+import requests, os
+
+API = "https://openapi.naver.com/v1/search/shop.json"
+headers = {
+  "X-Naver-Client-Id": os.getenv("NAVER_CLIENT_ID"),
+  "X-Naver-Client-Secret": os.getenv("NAVER_CLIENT_SECRET"),
+}
+params = {"query": "남성 오피스 캐주얼 셔츠", "display": 50}
+res = requests.get(API, headers=headers, params=params, timeout=10)
+items = res.json().get("items", [])
 
 
+Pinecone 초기화 & 업서트(요약)
 
-프로젝트 개요는 다음과 같습니다. 한국 남성 의류 온라인 쇼핑몰 시장 분석 및 데이터 활용 방안 온라인 남성 의류 쇼핑몰 창업을 준비하면서 시장 분석에 활용할 수 있는 다양한 데이터 소스와 분석 방법을 정리합니다. 특히 모던 캐주얼, 오피스 캐주얼 등 스타일 카테고리를 중심으로, B2C와 B2B를 모두 포함한 한국 온라인 쇼핑몰의 쿠팡, 네이버 스마트스토어, 무신사, 지그재그 등 주요 채널 데이터를 수집·분석하는 방안을 다룹니다. 또한 상품기획, 가격비교, 수요예측, 가격 전략, 프로모션, 쿠폰 등의 관점에서 정형 데이터(예: 판매량, 가격 등)와 비정형 데이터(예: 소비자 리뷰, 트렌드 보고서 등)를 융합하여 Python, LangChain, LangGraph, Pinecone 등을 활용한 분석 어플리케이션 구축 아이디어를 제공합니다. 1. 시장 분석에 활용 가능한 데이터 소스 남성 의류 온라인 시장을 분석하기 위해 활용할 수 있는 공개 데이터 및 도구는 다음과 같습니다: 공식 통계 및 산업 보고서: 통계청의 온라인쇼핑 동향 자료와 패션 산업 보고서를 통해 시장 규모와 성장률을 파악할 수 있습니다. 예를 들어, 통계청에 따르면 2020년 온라인 쇼핑 거래액은 총 161조 원이며 이 중 패션 부문은 약 45.5조 원으로 전체의 28.2%를 차지했습니다 fashionnet.or.kr . 이러한 거시 지표는 남성 의류 시장이 전반적인 온라인 소비에서 큰 비중을 차지하고 있음을 보여줍니다. 또한 한국패션산업협회 등의 기관에서 발행하는 시장 동향 보고서나 KOTRA, 소상공인진흥원 등의 **분석 리포트(PDF)**를 통해 남성 패션 트렌드와 소비 행태 정보를 얻을 수 있습니다. 네이버 데이터랩 쇼핑인사이트: 네이버의 쇼핑인사이트 API를 통해 카테고리별, 키워드별 검색 트렌드 데이터를 활용할 수 있습니다. 이는 네이버 쇼핑과 통합검색에서 사용자들이 어떤 상품군과 키워드를 얼마나 클릭했는지에 대한 추이 데이터로, 연령별·성별 필터도 가능합니다 developers.naver.com developers.naver.com . 예를 들어 “남성 의류 > 캐주얼웨어” 카테고리의 검색량 추이를 월별로 확인하거나, “모던 남성 정장” 등의 키워드 인기도를 파악해 수요예측과 트렌드 분석에 활용할 수 있습니다. 네이버 데이터랩은 웹 UI로도 제공되며, Open API(비로그인 방식) 호출 시 하루 1,000회까지 무료로 이용 가능합니다 developers.naver.com . 네이버 쇼핑 검색 API: 네이버 오픈API의 쇼핑 검색 기능을 활용하면 특정 키워드에 대한 상품 리스트 및 메타정보를 수집할 수 있습니다 developers.naver.com developers.naver.com . 검색어를 전달하면 해당 상품의 이름, 이미지, 최저가/최고가, 판매 쇼핑몰명, 상품 ID, 제조사, 브랜드, 카테고리 등 상세 정보를 JSON 또는 XML로 반환해줍니다 developers.naver.com . 예를 들어 *“남성 모던 캐주얼 자켓”*으로 검색하면 여러 상품의 가격대, 브랜드, 판매처(쿠팡, 스마트스토어 등) 정보를 한 번에 얻을 수 있어 경쟁 상품 비교나 가격 전략 수립에 유용합니다. (네이버 쇼핑 검색 API는 하루 25,000회 호출 한도가 있으며, 사용을 위해 네이버 개발자 센터에서 API 이용 신청이 필요합니다 developers.naver.com developers.naver.com .) 기타 트렌드 도구: 구글 트렌드를 활용해 네이버 외의 전반적인 검색 추이를 볼 수 있고, 소셜 미디어 분석(예: 인스타그램 해시태그, 유튜브 패션 콘텐츠 인기 등)을 통해 남성 패션의 정성적 트렌드를 파악할 수도 있습니다. 예컨대 “오피스 캐주얼 남성” 관련 SNS 언급량을 조사하면 최근 인기 코디나 선호 브랜드에 대한 인사이트를 얻을 수 있습니다. 또한 커머스 플랫폼들이 발표하는 월간 트렌드 리포트도 활용하세요. 실제로 패션 플랫폼 무신사는 자체 고객 데이터를 활용한 월간 랭킹 리포트를 공개하여, 지난달 카테고리별로 가장 인기 있었던 상품/브랜드 Top30을 발표합니다 musinsa.com . 이러한 리포트를 통해 어떤 스타일과 제품이 각 기간에 인기였는지 참고할 수 있습니다. 데이터 마켓 및 공개 데이터셋: 보다 세부적인 거래 데이터는 KDX(한국데이터거래소) 같은 데이터 마켓에서 구매하거나 공개된 샘플을 활용할 수 있습니다. 예를 들어, KDX에는 *“MZ세대 남성 소비자의 온라인 소비 행태와 제품별 구매 데이터”*와 같은 제목의 데이터셋이 등재되어 있는데, 이 데이터에는 상품 카테고리, 상품명, 제조사(브랜드), 구매가, 구매 월, 구매 쇼핑몰명, 구매자 성별/연령대 등이 포함됩니다 kdx.kr . 즉, 남성의류 카테고리에서 언제 누가 어떤 브랜드 제품을 얼마에 어디서 구매했는지까지 파악할 수 있는 구조화된 거래 기록입니다. 이러한 데이터를 활용하면 주요 플랫폼별 판매 동향, 고객 프로파일, 가격 분포 등을 심층 분석할 수 있습니다. (일부 데이터는 유료이지만, 제공 업체와 협의하여 원하는 기간이나 범주의 데이터를 맞춤 구매할 수도 있습니다 kdx.kr .) 以上의 정보를 종합하면, 시장 규모/트렌드 파악을 위해 **거시 지표(공식 통계)**와 **소비 트렌드 데이터(검색·클릭 데이터)**를 활용하고, 경쟁 분석을 위해 상품 리스트 데이터(API/크롤링) 및 실구매 데이터셋을 활용하는 것이 좋습니다. 다음으로는 실제로 이러한 상세 데이터를 어디서 구하고 어떻게 활용할지 살펴보겠습니다. 2. 플랫폼별 상세 데이터 수집 (몰, 브랜드, 가격 등) 한국의 주요 온라인 쇼핑 플랫폼(몰) 별로 남성 의류 상품의 브랜드, 가격, 판매량 등의 세부 정보를 얻을 수 있는 방법은 다음과 같습니다: 쿠팡 (Coupang): 쿠팡은 자체 오픈 API는 주로 판매자용으로 제한적이지만, 쿠팡 파트너스 API(쿠팡 애필리에이트)를 이용하면 상품 검색 결과를 얻어올 수 있습니다. 이를 통해 쿠팡의 상품명을 검색해 상품 가격, 할인율, 판매자 정보, 리뷰 개수 등을 수집할 수 있습니다. 또한 Apify와 같은 웹 크롤링 서비스에 쿠팡용 크롤러가 있어 쿠팡 상품 목록을 구조화된 형태로 가져올 수도 있습니다 apify.com apify.com . 예를 들어 Apify의 Coupang Products Crawler를 사용하면 특정 키워드의 상품들의 가격, 평점, 이미지, 배송정보 등을 자동으로 크롤링할 수 있습니다 apify.com . 이러한 데이터를 활용하면 쿠팡에서 경쟁 상품 가격대 비교, 베스트셀러 브랜드 파악, 리뷰를 통한 인기제품 분석이 가능합니다. 네이버 스마트스토어: 스마트스토어는 네이버 쇼핑에 통합되어 있으므로, 앞서 언급한 네이버 쇼핑 검색 API로 스마트스토어 판매 상품들의 정보를 수집할 수 있습니다. API 결과에는 mallName 필드로 판매처가 명시되는데, 스마트스토어의 경우 해당 쇼핑몰 이름이 나오므로 개별 스마트스토어의 인기 상품 및 가격을 파악할 수 있습니다 developers.naver.com . 또한 네이버 쇼핑 웹에서 카테고리별 베스트 페이지를 참고하면 실시간 급상승 제품이나 카테고리 랭킹을 확인할 수 있습니다. 스마트스토어는 상품별로 **판매자 제공 상세정보(사이즈, 색상, 재고)**와 구매자 리뷰, Q&A 등이 공개되므로, 필요하면 크롤링으로 이러한 비정형 데이터까지 확보해 고객 반응 분석에 활용할 수 있습니다. 무신사 (Musinsa): 무신사는 패션 전문 온라인몰로 남성 스트리트/캐주얼 의류에 강점이 있습니다. 무신사에서는 월간 랭킹을 성별·카테고리별로 공개하고 있어, 예를 들어 최근 한 달간 남성 아우터 Top30 같은 정보를 얻을 수 있습니다 musinsa.com . 또한 무신사 사이트의 카테고리 페이지를 크롤링하면 해당 카테고리의 전체 상품 목록, 판매순 정렬, 신상품 정렬 등 다양한 조건으로 데이터를 수집할 수 있습니다. 실제 예시로, 한 개발 도구 블로그에서는 무신사 카테고리 URL만 입력하면 상품명, 브랜드, 시즌, 가격, 할인 정보, 리뷰 수 등을 자동 추출하는 크롤링 방법을 소개합니다 blog.hashscraper.com . 이 크롤러를 통해 수집한 데이터 필드를 보면 브랜드, 상품명, 시즌, 가격, 할인율, 리뷰 개수 등이 포함되어 있습니다 blog.hashscraper.com . 예컨대 “남성 > 상의 > 셔츠” 카테고리의 상품 데이터를 수집하면, 무신사 스토어에서 인기있는 브랜드와 평균 가격대, 할인 행사 빈도 등을 파악할 수 있습니다. 무신사 플랫폼은 **자체 브랜드 (무신사 스탠다드)**의 기획전이나 할인 이벤트 정보도 많으므로, 이러한 프로모션 데이터를 함께 수집하면 경쟁사 프로모션 전략 분석에도 활용할 수 있습니다. 지그재그 (Zigzag) 및 기타 패션 플랫폼: 지그재그는 주로 여성 패션 플랫폼으로 출발했지만, 최근 남성 제품도 일부 포함하고 있습니다. 다만 외부에 공개된 데이터가 많지 않아 공식 발표 자료나 뉴스를 통한 접근이 필요합니다. 예를 들어, 카카오스타일에서 운영하는 지그재그의 연간 거래액이 2022년에 약 2조 원에 육박했다는 보도가 있으며 fnnews.com , Z결제 이용 현황이나 앱 사용자 통계 등이 가끔 뉴스에 나옵니다. 이러한 B2C 플랫폼의 지표는 주로 “OO 플랫폼 거래액 성장률”, “주 이용층 연령대” 등 거시지표이지만, 남성 의류 창업시 어느 플랫폼에 입점하는 것이 유리한지 판단하는 참고자료로 사용할 수 있습니다. B2B 측면에서는 **동대문 도매 플랫폼(신상마켓 등)**이나 의류 도매 사이트 데이터도 고려할 수 있습니다. 예컨대 신상마켓을 통해 어떤 남성 의류 스타일이 소매상에게 인기인지 (주문 많은 도매 상품) 데이터를 얻는다면 B2B 수요를 파악하는 데 도움됩니다. 이러한 B2B 데이터는 공개 API는 없지만 기업 제휴를 통해 제공받거나, 규모가 크지 않다면 웹 크롤링으로 확보하는 방법도 있습니다. 가격 비교 및 쿠폰 정보: 가격 전략 수립을 위해서는 동일 제품의 플랫폼별 가격을 비교하는 데이터가 중요합니다. 이를 위해 네이버 쇼핑 검색 API의 lprice/hprice 필드를 활용하면 특정 상품의 최저가와 최고가를 알 수 있습니다 developers.naver.com . 예를 들어 특정 브랜드 자켓이 쿠팡과 무신사에서 모두 판매된다면, 네이버 API 결과에서 해당 제품의 최저가와 최고가 정보를 보고 가격 책정 전략을 고민할 수 있습니다. 또한 상품 데이터 수집 시 할인 정보, 쿠폰 여부도 함께 저장하면 좋습니다. 무신사 크롤링 예시에서도 할인가와 쿠폰 적용가(회원가)를 수집할 수 있었는데 blog.hashscraper.com blog.hashscraper.com , 이를 분석하면 경쟁사들이 어떤 시기에 얼마나 할인하는지, 쿠폰을 통한 추가 할인율은 어떤지 파악 가능합니다. 이러한 정보는 향후 우리 쇼핑몰의 프로모션 전략 (예: 최초 가입 쿠폰, 시즌오프 할인 등)을 수립할 때 근거로 쓰입니다. 요약하면, 각 플랫폼별로 제공되거나 수집 가능한 데이터를 최대한 활용해야 합니다. 쿠팡은 직접적인 데이터 확보가 어렵지만 웹 크롤링/제휴를 통해 상품 리스트와 리뷰 데이터를 모을 수 있고, 네이버는 개방 API로 다양한 상품 메타데이터를 제공하므로 이를 적극 활용합니다 developers.naver.com . 무신사는 *패션 특화 데이터(랭킹, 리뷰)*를 수집해 스타일 트렌드와 브랜드 인기를 분석하고, 지그재그 등 기타 플랫폼은 공개 지표 위주로 시장 입점 전략 자료로 활용합니다. 이렇게 얻은 멀티 플랫폼 데이터를 종합하면, 남성 의류 시장의 전체 지형도(어떤 채널에 어떤 스타일이 강한지, 가격대는 어떻게 분포하는지)를 그릴 수 있습니다. 3. 데이터 수집 및 통합 저장 방안 다양한 출처에서 얻은 데이터를 한 곳에 모아 관리하려면 효과적인 데이터 파이프라인 구축과 저장 전략이 필요합니다. 여기서는 정형(Structured), 비정형(Unstructured), 이미지/문서 데이터별로 수집 및 저장 방안을 제시합니다: 정형 데이터 수집 및 저장: 쿠팡, 스마트스토어, 무신사 등에서 수집한 상품 목록, 가격, 판매량, 거래 기록 등의 정형 데이터는 우선 CSV/엑셀 등 표 형태로 축적한 후 SQL 데이터베이스에 적재하는 것이 좋습니다. Python의 pandas 라이브러리로 웹에서 가져온 데이터를 DataFrame으로 만들고, SQLAlchemy 등을 이용해 MySQL/PostgreSQL에 저장할 수 있습니다. 예를 들어 남성 셔츠 상품 데이터를 크롤링했다면 shirts_data라는 테이블을 만들고 (필드: 상품ID, 상품명, 브랜드, 카테고리, 가격, 할인율, 플랫폼, 수집일시 등) 행별로 삽입합니다. 거래내역 데이터(예: KDX 구매 데이터)는 이미 CSV로 제공될 가능성이 높으므로 바로 DB에 import 가능합니다. 이렇게 정형화된 데이터는 SQL로 질의하거나 통계 분석하기 용이하며, 향후 애플리케이션에서 빠른 조회를 위해 인덱싱도 설정합니다. 비정형 텍스트 데이터 수집 및 저장: 비정형 데이터에는 상품 설명, 사용자 리뷰, Q&A, 블로그/커뮤니티 글, PDF 보고서의 텍스트 등이 포함됩니다. 이러한 텍스트들은 그대로는 검색이나 분석이 어려우므로, 수집 후 전처리 및 인덱싱이 필요합니다. 우선 Python 크롤러나 API로 텍스트를 모읍니다. 예를 들어 네이버 상품의 리뷰 API(없다면 웹 크롤링)를 통해 리뷰 텍스트를 가져오고, PDF 보고서는 PyPDF2 같은 툴로 본문 텍스트를 추출합니다. 그렇게 모은 텍스트 데이터는 한곳에 문서 저장소로 보관하되, 동시에 벡터 임베딩 등의 처리를 거쳐 검색 인덱스로 활용하는 것이 좋습니다. 구체적으로, 문서별로 내용을 Embedding 모델 (예: SBERT나 OpenAI Embedding)로 임베딩하여 벡터로 변환하고, 이를 벡터 데이터베이스에 저장합니다. 예를 들어 Pinecone과 같은 벡터 DB를 사용하면 대량의 문서 임베딩도 손쉽게 클라우드에 보관하고 비슷한 내용 검색을 고속으로 수행할 수 있습니다 luna-b.tistory.com . Pinecone은 사용이 간편한 API와 관리형 서비스를 제공하여 개발자가 복잡한 인프라 설정 없이 벡터 검색을 구현할 수 있어 많이 활용됩니다 luna-b.tistory.com . 이런 벡터스토어에 제품 리뷰 임베딩을 넣어두면, 이후 리뷰 내용에 대한 질의(예: "모던캐주얼 셔츠에 대한 만족도가 어떤 점에서 갈리나요?")에 응답하거나 감성 분석에 참고할 수 있습니다. 또 PDF 리포트 임베딩을 저장해두면, 나중에 질의 시 관련 내용 조각을 검색해주는 RAG 기반 Q&A에 활용하게 됩니다 (다음 섹션에서 설명). 이미지 및 기타 파일 저장: 상품 이미지, 코디 사진 등 이미지 데이터도 가능한 모아두는 것이 좋습니다. 이미지는 용량이 크므로 **클라우드 스토리지(S3 등)**나 CDN 링크로 관리하고, 메타데이터(이미지 URL, 관련 상품ID 등)는 DB에 연결해 둡니다. 이미지 자체에 대한 분석(예: 스타일 분류나 색상 분석)을 원한다면, 추후 Python의 OpenCV나 TensorFlow 등을 이용해 이미지 피처 추출을 할 수도 있으므로 원본을 보관하는 것이 유리합니다. 예를 들어 모던 캐주얼 vs 오피스 캐주얼 스타일 차이를 분석하려면 각 스타일의 대표 상품 이미지들을 모아 시각적 특징(색상, 패턴, 착장핏 등)을 비교할 수 있을 것입니다. 마찬가지로 PDF 보고서 원본 파일도 함께 저장해두고, 버전 관리나 출처 관리에 신경 써야 나중에 필요시 원문을 참조할 수 있습니다. 모든 수집 데이터(정형, 텍스트, 이미지, PDF 등)는 폴더 구조나 데이터베이스 스키마를 정해서 한곳에 모으십시오. 예를 들어, 프로젝트 폴더 내에 /data/structured/, /data/raw_text/, /data/images/, /data/pdfs/ 식으로 디렉토리를 나누고 메타데이터 DB에서 각 자원의 위치를 관리하면 효율적입니다. 데이터 레이크와 백업: 여러 소스에서 모은 데이터를 한데 모은 저장소를 흔히 **데이터 레이크(Data Lake)**라고 합니다. 초기에는 로컬/클라우드 폴더 정도로 시작해도 되나, 데이터 양이 많아지면 Hadoop HDFS나 Cloud Storage, 혹은 데이터 웨어하우스에 적재를 고려해야 합니다. 중요한 점은 데이터 정합성과 업데이트 관리입니다. 서로 다른 시간에 수집된 데이터들에 타임스탬프를 부여하고, 정형 데이터의 경우 정규화된 형태로 (예: 플랫폼별 테이블, 또는 제품-고객-주문 등 스키마 구성) 저장해두면 이후 분석이나 ETL (추출-변환-적재) 작업이 수월해집니다. 또한 수집한 데이터의 출처와 라이선스(특히 공개 보고서나 뉴스에서 온 데이터)는 명시해 두어 법적 문제를 피해야 합니다. 이렇게 수집된 멀티모달 데이터(표, 텍스트, 이미지, 문서)를 한 곳에 모으는 것은 융합 분석의 기반을 닦는 작업입니다. 다음으로, 이런 데이터를 실제로 SQL 분석과 AI 기반 질의응답에 함께 활용하는 어플리케이션 구축 방안을 살펴보겠습니다. 4. 정형+비정형 융합 분석 애플리케이션 구축 마지막 단계로, 수집된 데이터를 바탕으로 정형 데이터는 SQL로 분석하고 비정형 데이터는 RAG(Retrieval-Augmented Generation, 검색 증강 생성) 방식으로 활용하여, 통합 인사이트를 제공하는 어플리케이션을 구축할 수 있습니다. 이때 사용할 수 있는 기술 스택으로 Python, LangChain, LangGraph, Pinecone 등을 제안합니다. 전체적인 아이디어는 **“데이터 기반 질의응답/분석 시스템”**을 만들어 사람이 자연어로 질문하면, 백엔드에서 필요에 따라 SQL 쿼리를 수행하고 필요에 따라 벡터 검색을 수행하여, 두 가지 결과를 결합한 컨텍스트 풍부한 응답을 생성하는 것입니다 kamaljeets.medium.com . 시스템을 설계하는 흐름을 단계별로 정리하면 다음과 같습니다: 데이터베이스 및 벡터스토어 준비: 앞서 저장한 정형 데이터는 예를 들어 MySQL에, 텍스트 임베딩은 Pinecone에 저장되어 있다고 가정합니다. 우선 Python에서 각각의 연결을 설정합니다. SQL DB에는 남성 의류 제품과 판매 정보가 들어 있으므로, 판매량 집계나 평균가 계산 같은 질의를 수행할 수 있습니다. Pinecone 벡터 DB에는 리뷰나 보고서 텍스트 임베딩이 들어 있으므로, 텍스트 조각 검색을 수행할 수 있습니다. 두 저장소를 모두 다룰 수 있는 통합 환경을 위해, LangChain 라이브러리를 사용합니다 (LangChain은 LLM과 각종 데이터 소스를 쉽게 연동하는 파이썬 프레임워크입니다). LangChain 도구 설정: LangChain에는 SQLDatabase와 VectorStoreRetriever 등의 유틸리티가 있어 각각 SQL DB 질의와 벡터 검색을 도와줍니다 kamaljeets.medium.com . 예를 들어 LangChain의 SQLDatabase.from_uri() 함수를 통해 우리 MySQL에 연결하고, vectorstore.as_retriever()로 Pinecone에서 유사도 검색을 하는 retriever 객체를 만듭니다. 그런 다음 LangChain Agent를 구성하는데, 이것은 LLM이 **“도구”**들을 사용하여 질문에 답하게 하는 방식입니다. 여기서 도구로 SQL 질의 도구와 벡터 검색 도구를 등록합니다. LangChain은 프롬프트 설계를 통해 LLM이 질문 내용을 분석하여, 숫자 통계가 필요한 경우 SQL을 질의하고 텍스트 근거가 필요한 경우 벡터 검색을 하도록 유도할 수 있습니다. LangGraph를 통한 시나리오 오케스트레이션: 경우에 따라 한 번의 프롬프트로 충분하지 않고, 여러 단계의 질의가 필요할 수 있습니다. 예를 들어 "최근 3개월간 모던 캐주얼 재킷의 평균 판매가격과 고객들이 언급하는 품질 관련 주요 키워드는 무엇인가?"라는 질문을 받았다면, 시스템은 (a) 먼저 SQL로 지난 3개월 모던 캐주얼 재킷 판매 데이터를 조회해 평균 가격을 계산하고, (b) 동시에 Pinecone에서 해당 기간 관련 리뷰 텍스트를 검색해 품질 관련 언급을 추출한 뒤, (c) 두 결과를 종합하여 답변해야 할 것입니다. 이러한 복잡한 멀티스텝 에이전트를 구현하기 위해 LangChain의 상위 호환 격인 LangGraph를 사용할 수 있습니다. LangGraph는 상태를 지닌 멀티스텝 워크플로우를 설계하는 프레임워크로, 에이전트의 행동을 더 세밀하게 통제할 수 있습니다 langchain.com langchain-ai.github.io . LangGraph를 이용하면 “SQL 조회 -> 벡터검색 -> LLM 답변 생성” 같은 흐름을 하나의 Graph로 정의하고 실행할 수 있습니다. 이를 통해 각 단계의 결과를 메모리에 저장하고 필요시 반복 검증하면서, 최종적으로 신뢰도 높은 답을 생성할 수 있습니다. (LangGraph는 LangChain 0.3+ 버전에서 도입된 개념으로, 복잡한 에이전트를 신뢰성과 제어력을 높여 구현할 때 유용합니다 langchain-ai.github.io .) 응답 생성 및 애플리케이션 인터페이스: LangChain 에이전트(LangGraph Flow 포함)가 최종적으로 컨텍스트가 풍부한 응답을 생성하면, 이를 사용자가 볼 수 있는 형태로 출력합니다. 예컨대, 위 질문에 대해 "최근 3개월간 모던 캐주얼 재킷의 평균 판매가격은 8만 5천원이며 kdx.kr , 리뷰에서는 품질 관련 키워드로 '원단 내구성', '마감 처리' 등이 가장 많이 언급되었습니다 kamaljeets.medium.com ." 식의 답변을 생성할 수 있습니다. 응답에는 **숫자 데이터(정형)**와 **텍스트 인사이트(비정형)**가 모두 포함되며, 필요하면 중요한 출처나 수치를 시각화하여 보여줄 수도 있습니다. (예: Matplotlib/Seaborn으로 가격 추이 그래프를 그려 웹 대시보드에 표시하거나, word cloud로 리뷰 키워드 빈도를 보여주기.) 애플리케이션 구현: 이러한 기능을 구현한 백엔드를 바탕으로 프론트엔드/인터페이스를 구성합니다. Python 기반이라면 Streamlit이나 FastAPI + React/Vue 조합으로 대화형 대시보드를 만들 수 있습니다. 사용자로부터 자연어 질의를 입력받고, 이를 LangChain Agent에게 전달해 응답을 보여주는 형태입니다. 또는 Chainlit 같은 LLM 전용 UI 프레임워크를 써서 챗봇 형태로 질의응답 서비스를 제공할 수도 있습니다 youtube.com . 중요한 것은, 비즈니스 의사결정에 도움이 되는 질문들을 미리 몇 가지 시나리오로 만들어두어도 좋다는 점입니다. 예컨대 "우리 경쟁사 A 브랜드의 오피스 캐주얼 셔츠 평균 가격과 리뷰 평점은?", "다음달 어떤 남성 의류 키워드의 검색량이 증가할 것으로 예상되는가?", "어떤 플랫폼에서 모던 캐주얼이 더 잘 팔리며 그 이유는 리뷰에 어떻게 나타나는가?" 등 예상 질의를 정해두고, 시스템이 제대로 답변하도록 조정하면 실무 활용도가 높아집니다. 이러한 RAG 기반 통합 분석 시스템은 기업 내 데이터 활용도를 극대화할 수 있는 현대적인 접근입니다. 실제로 구조화된 데이터와 비구조화 데이터의 결합은 많은 기업이 관심 갖는 주제이며, 이를 가능하게 하는 기술로 **자연어 처리(NLP)**와 LLM이 떠오르고 있습니다. 예컨대 MS Azure OpenAI와 LangChain을 활용한 사례에서, 자연어 질문을 SQL로 번역하고 임베딩 검색으로 보완하여 엔터프라이즈 데이터를 쉽게 질의하도록 한 사례가 있습니다 kamaljeets.medium.com kamaljeets.medium.com . RAG의 핵심은 정보 검색과 생성형 AI를 결합해 사용자가 데이터베이스와 문서를 직접 다 뒤지지 않아도 원하는 인사이트를 대화형으로 얻을 수 있게 하는 것입니다 kamaljeets.medium.com . 우리의 애플리케이션도 동일한 원리로, 방대한 남성 의류 쇼핑 데이터를 백엔드에 쌓아두고 필요할 때마다 AI 비서가 적절한 데이터베이스 조회와 지식 검색을 거쳐 답변을 제공하도록 하는 것입니다. 마지막으로, Python 코드 구현 시에는 각 단계의 로그와 오류 처리를 철저히 하여 신뢰성있는 결과를 내도록 해야 합니다. 예를 들어 LLM이 혹시 잘못된 SQL을 생성하면 예외로 캐치하여 스키마 힌트를 더 주고 재시도하게 하거나, 벡터 검색 결과가 부족하면 다른 키워드로 추가 검색을 시도하게 만드는 등 보완이 필요합니다. LangChain과 LangGraph는 이러한 에이전트 체계에 필요한 기능(메모리, 루프 제어 등)을 제공하므로 적극 활용하시기 바랍니다. 다음 설계 내용을 참고하여 프로젝트를 진행해주세요. 남성 의류 온라인 쇼핑 데이터 기반 자연어 질의 분석 웹 애플리케이션 설계 개요 및 목표 한국의 주요 온라인 쇼핑 플랫폼(쿠팡, 네이버 스마트스토어, 무신사, 지그재그 등)에서 **남성 의류(특히 모던/오피스 캐주얼)**에 관한 방대한 **정형 데이터(예: 판매량, 가격, 거래액)**와 **비정형 데이터(예: 상품 상세 설명, 구매자 리뷰, 관련 PDF 보고서)**를 수집하여, 사용자가 자연어로 질문하면 이에 대한 인사이트를 분석해주는 웹 애플리케이션을 설계합니다. 이 시스템의 목표는 비개발자도 자연어 질의를 통해 복잡한 데이터 분석을 수행하고, 그 결과를 이해하기 쉬운 그래프나 표 형태로 시각화하여 제공하는 것입니다. 예를 들어, “올해 오피스 캐주얼 셔츠 판매 추이는?” 또는 “무신사에서 사용자 평가가 가장 좋은 남성 정장 브랜드와 그 이유는?” 같은 질문을 하면, 시스템이 관련 **DB 조회(SQL)**와 **문서 검색(벡터 임베딩)**을 수행한 뒤 LLM을 활용하여 분석 결과를 요약하고 시각화까지 해주는 것을 목표로 합니다. 시스템 아키텍처 개요 그림 1: 전체 애플리케이션 구조도 – 정형 데이터(SQL DB)와 비정형 데이터(벡터 DB)를 모두 활용하여 자연어 질의에 응답하는 시스템 흐름. 그림 1은 제안하는 애플리케이션의 아키텍처를 나타냅니다. **프론트엔드(웹 UI)**에서 사용자는 한국어 자연어로 질의를 입력하고, 백엔드에서 처리된 **답변(텍스트)**과 **시각화 데이터(그래프/표)**를 화면에 표시합니다. 백엔드는 Python 기반으로 구현되며, LangChain과 LangGraph 프레임워크를 이용한 LLM 오케스트레이션 엔진이 핵심입니다. 백엔드는 FastAPI 서버로 구현되어 프론트엔드와 통신하거나, 혹은 간단히 Streamlit으로 UI와 로직을 통합할 수도 있습니다. 데이터 계층에서는 정형 데이터가 저장된 **SQL 관계형 데이터베이스(MySQL 또는 PostgreSQL)**와, 비정형 텍스트 임베딩이 저장된 **벡터 데이터베이스(Pinecone)**가 공존합니다. 또한 네이버 쇼핑 검색 API 등의 외부 API를 통해 실시간으로 최신 데이터를 수집하여 분석에 활용합니다. 이러한 구조에서 동작 흐름은 다음과 같습니다: 자연어 질의 입력: 사용자가 웹 UI의 입력창에 질문을 입력합니다. 예를 들어 “올해 무신사에서 남성 셔츠 판매량이 가장 높은 브랜드는 무엇인가?”와 같은 질문입니다. 질의 처리: 백엔드에서는 입력된 자연어 질의를 LangChain 기반 모듈로 전달합니다. 여기서 질의를 이해하여 필요한 데이터를 SQL 질의 또는 벡터 검색으로 가져올지 결정합니다. 경우에 따라 두 가지를 조합한 Hybrid RAG 방법을 사용합니다 medium.com medium.com . 즉, 질의 내용에 따라 구조화된 데이터 조회가 필요한 부분은 SQL로 처리하고, 텍스트 기반의 맥락 추출이 필요한 부분은 Pinecone 벡터 검색으로 처리합니다. 일부 간단한 질의는 룰 기반으로 분류할 수 있습니다. 예를 들어 “판매량”, “가격 추이”와 같은 키워드가 있으면 SQL 경로를 선택하고, “리뷰”, “평가”, “장점/단점” 등이 언급되면 벡터 검색 경로를 선택하는 식입니다. 실제 사례로, 한 Hybrid RAG 구현에서는 질의의 내용에 따라 적절한 엔진(SQL 또는 RAG)을 라우팅하도록 설계하여 응답 속도와 비용을 최적화한 바 있습니다 medium.com . 복잡한 질문의 경우 LangChain의 Agent 기능을 활용하여 멀티스텝 질의 처리도 가능합니다 (예: 먼저 SQL로 통계치를 조회하고, 그 결과를 바탕으로 관련 리뷰를 벡터 검색으로 찾는 다단계 접근). 이러한 로직 제어는 LangGraph를 통해 그래프 형태의 워크플로로 시각적으로 구성하거나, Python 코드 상에서 조건문/Agent로 구현할 수 있습니다. 데이터 조회 및 검색: 백엔드 로직은 사용자의 질문을 이해한 후 필요한 데이터를 가져옵니다. 정형 데이터가 필요한 경우 내장된 SQL 질의 모듈이 미리 구축된 MySQL/PostgreSQL DB에서 SQL 쿼리를 실행합니다. 예를 들어, “2023년 월별 판매량”을 묻는 질문은 해당 테이블에 대해 GROUP BY 질의를 생성하여 수행합니다. LangChain에는 자연어 질문을 SQL로 변환해주는 SQLDatabaseChain이나 SQL Agent가 있으므로 이를 사용하면 LLM이 자동으로 적절한 SQL을 만들어 실행할 수 있습니다. 한편, 비정형 데이터가 필요한 경우 **벡터 DB(Pinecone)**에 질의어에 대한 임베딩을 생성하고 코사인 유사도 검색 등을 통해 관련성이 높은 문서 조각(상품 리뷰, 설명 등)을 검색합니다. LangChain의 고수준 인터페이스인 Retrieval QA Chain을 이용하면 임베딩 모델 생성과 Pinecone 검색을 쉽게 수행할 수 있습니다. LangGraph를 사용할 경우, Retriever 노드와 LLM 노드를 분리하여 구성할 수 있습니다. 예컨대, retriever 노드가 질의를 받아 Pinecone에서 유사도가 가장 높은 텍스트 조각들을 찾아내고, 이어지는 LLM 처리 노드가 해당 텍스트 조각들을 맥락(Context)으로 사용하여 최종 답변을 생성하도록 그래프를 구성할 수 있습니다 medium.com . LLM을 통한 응답 생성: 데이터베이스에서 조회된 **구조화 결과(숫자, 표)**와 벡터 검색으로 얻은 **텍스트 맥락(리뷰 발췌 등)**이 확보되면, 이를 조합하여 프롬프트를 생성합니다. 이 프롬프트에는 사용자 질문과 함께 필요한 경우 SQL 조회 결과(예: “브랜드 A의 판매량이 1위입니다”)나 텍스트 조각(예: “고객들은 A 브랜드 셔츠의 품질을 높게 평가한다...”)을 포함합니다. 그런 다음 OpenAI의 GPT-4와 같은 대형 언어 모델(LLM) API를 호출하여 최종 자연어 답변을 생성합니다. LangChain의 PromptTemplate을 사용하여 프롬프트를 체계적으로 구성하고, ChatOpenAI 클래스 등을 통해 GPT-4 API를 호출하면 됩니다. LangGraph 그래프 내에서는 LLM 노드가 이러한 프롬프트 작성과 호출을 담당하며, 이전 단계에서 가져온 컨텍스트를 주입하여 답변을 얻습니다 medium.com . 응답 반환 및 시각화: LLM이 생성한 답변은 백엔드를 통해 프론트엔드에 전달됩니다. 답변에는 요약된 분석 인사이트 텍스트뿐만 아니라, 필요한 경우 시각화용 데이터도 포함합니다. 예를 들어 “월별 판매 추이” 질문의 경우 LLM 답변은 “해당 추이가 꾸준히 증가했다”는 해석과 함께, 데이터 자체(월별 수치 목록)를 포함할 수 있습니다. 프론트엔드에서는 이를 받아 그래프나 표로 렌더링합니다. Streamlit을 사용하는 경우 st.line_chart나 st.bar_chart 등을 활용하여 파이썬 객체로 바로 그래프를 그릴 수 있습니다. FastAPI+React 조합이라면, 백엔드가 JSON 형태로 {"answer": "요약 텍스트", "data": [...]}를 반환하고, React에서 Chart.js 등으로 그래프를 그리는 방식입니다. 또한 주요 테이블 결과는 HTML 테이블 또는 DataGrid로 표시합니다. 이렇게 함으로써 사용자는 자연어 질문에 대한 텍스트 답변과 데이터 시각화를 함께 확인할 수 있습니다. 기술 스택 및 구성 이 애플리케이션을 구현하기 위한 기술 스택은 다음과 같습니다: 프론트엔드: 사용자 인터페이스는 빠르게 개발하려면 Streamlit으로 구축할 수 있습니다. Streamlit은 파이썬만으로 웹 UI를 만들 수 있어, 챗GPT 스타일의 질의응답 인터페이스와 차트 렌더링을 손쉽게 구현 가능합니다. 대안으로 React 기반의 커스텀 UI를 고려할 수 있습니다. 이 경우 FastAPI 백엔드와 REST API 또는 WebSocket으로 연동하고, React에서 Material-UI 등 컴포넌트를 사용하여 입력 폼과 결과 표시(차트 라이브러리: Chart.js, D3.js 등) 구현합니다. 백엔드: Python 3.9+ 환경에서 FastAPI를 사용하여 RESTful API 서버를 구축합니다 (Streamlit 사용 시 별도 서버 불필요). 백엔드 로직의 핵심은 LangChain과 최신 LangGraph 라이브러리입니다. LangChain은 LLM과 각종 데이터 소스를 연결해주는 프레임워크이고, LangGraph는 LangChain 기반으로 복잡한 에이전트 흐름을 그래프로 시각적으로 구성하고 제어해주는 도구입니다. 이를 통해 Retrieval-Augmented Generation (RAG) 패턴의 QA 체인을 구현합니다. 또한 SQL 연동을 위해 LangChain에서 제공하는 SQLDatabase 래퍼나 SQL Agent를 사용하고, 벡터 검색을 위해 LangChain-Pinecone 통합 모듈을 사용합니다. 데이터베이스(정형): MySQL 또는 PostgreSQL를 사용하여 정형화된 숫자 데이터를 저장합니다. 예를 들어, 플랫폼별 판매 데이터, 상품 리스트 및 카테고리, 일별/월별 트래픽, 거래액 등의 테이블을 설계합니다. 이러한 DB는 SQLAlchemy 등을 통해 LangChain SQLDatabase 객체로 연결되며, LLM이 질의할 수 있도록 스키마 정보(테이블 명, 칼럼 명 등)를 메모리에 불러옵니다. 벡터 데이터베이스(비정형): Pinecone를 사용하여 비정형 텍스트 데이터(리뷰 본문, 상품 설명, 패션 관련 글 등)를 임베딩 벡터로 저장하고 유사도 검색에 활용합니다. Pinecone은 클라우드 호스팅 벡터 DB로 확장성이 좋으며 LangChain과도 잘 통합됩니다. 대안으로 오픈소스 ChromaDB나 FAISS를 고려할 수 있으나, Pinecone 사용 시 운영 관리를 줄이고 실시간 업데이트를 용이하게 합니다. 임베딩 생성은 OpenAI Embeddings API (예: text-embedding-ada-002) 또는 KoSentenceBERT와 같은 한국어 임베딩 모델을 사용합니다. LangChain PineconeVectorStore를 이용하면 문서를 쉽게 Pinecone에 삽입하고 검색할 수 있습니다. 대형 언어 모델(LLM): OpenAI의 GPT-4 API (또는 비용 상 GPT-3.5-turbo) 를 사용합니다. 한국어 질의와 응답에 유창한 성능을 위해 GPT-4를 기본으로 하되, 필요에 따라 토큰 비용을 고려하여 적절한 모델을 선택합니다. OpenAI API 호출은 LangChain의 ChatOpenAI 클래스로 추상화하여 사용하며, 프롬프트 템플릿도 LangChain PromptTemplate으로 관리합니다. 응답 생성 시 온프레미스 LLM(예: Llama2 등)을 사용해야 하는 경우를 대비해 모듈화해두지만, 여기서는 OpenAI를 전제로 설계합니다. 외부 API 및 데이터 수집: 네이버 쇼핑 검색 API를 통해 실시간 제품 정보를 가져옵니다. 네이버 개발자 센터에서 애플리케이션 등록 후 클라이언트 아이디와 시크릿 키를 발급받아 REST API를 호출하며 developers.naver.com , 결과는 JSON으로 받습니다. 하루 25,000회 호출 한도가 있으므로 캐싱 전략도 고려합니다. 이 API를 활용해 예를 들어 “남성 오피스 캐주얼” 키워드로 상위 노출 상품, 가격 정보를 가져와 실시간 트렌드 분석에 사용합니다. 그 밖에 쿠팡 Open API(쿠팡 파트너스 상품 검색 API)나 기타 플랫폼의 비공식 API/스크래퍼도 활용 가능합니다. 데이터 수집을 위해 **스케줄러(Cron)**를 이용해 일배치로 CSV를 갱신하거나, 질의 시점에 필요한 경우 실시간 API 호출을 트리거합니다. 시각화: 프론트엔드에서 Chart.js(React 사용시)나 Plotly/Altair(Streamlit 사용시) 등을 활용해 시각화를 처리합니다. 백엔드에서는 Matplotlib나 Seaborn으로 그래프 이미지를 생성해 전송할 수도 있으나, 인터랙티브 필터링을 위해 프론트엔드 렌더링 방식이 유연합니다. 따라서 설계 단계에서 응답 JSON에 그래프를 그릴 수 있는 데이터 구조(예: 라벨 리스트와 값 리스트)를 포함시키기로 합니다. 주요 모듈 설계 1. 데이터 수집 및 전처리 모듈 정적 CSV 데이터 적재: 플랫폼별 과거 데이터(예: 2022년 한 해의 월별 판매량, 인기 상품 목록 등)를 CSV로 확보하여 초기 데이터베이스에 적재합니다. 파이썬의 pandas 라이브러리로 CSV를 읽어 DB에 INSERT하거나, DB 자체 CSV import 기능을 활용할 수 있습니다. 이 단계는 초기 설정이므로 애플리케이션 구동 전에 실행합니다. 실시간 데이터 수집: 최신 데이터를 위해 API 수집기를 모듈화합니다. 예를 들어 fetch_latest_products(keyword) 함수를 만들어 네이버 쇼핑 검색 API를 호출하고 결과를 JSON으로 받아 필요한 필드를 추출합니다. requests 라이브러리를 이용하여 GET 요청시 헤더에 클라이언트 아이디/시크릿을 포함해야 합니다 developers.naver.com . 호출 예시는 다음과 같습니다: import requests API_URL = "https://openapi.naver.com/v1/search/shop.json" headers = { "X-Naver-Client-Id": NAVER_CLIENT_ID, "X-Naver-Client-Secret": NAVER_CLIENT_SECRET } res = requests.get(API_URL, headers=headers, params={"query": "남성 오피스 캐주얼 셔츠", "display": 100}) items = res.json().get('items', []) 이러한 데이터를 일정 주기마다 수집하여 DB를 갱신하거나, 사용자의 질의에 따라 온디맨드로 수집할 수도 있습니다. 예를 들어 “지금 쿠팡에서 인기 있는 상품”이라는 질문이 들어오면, 해당 키워드로 API를 조회한 후 결과를 분석하도록 합니다. 데이터베이스 스키마 및 적재: 수집된 데이터는 정형 테이블과 비정형 텍스트 저장소로 나뉩니다. 정형 데이터는 products, sales, reviews_summary 등의 테이블에 저장됩니다. 예컨대 sales 테이블에는 (platform, date, category, product_id, sales_amount, revenue 등) 칼럼을 설계합니다. SQLAlchemy ORM을 이용하여 파이썬 객체를 DB에 매핑하거나, 단순하게 pymysql, psycopg2 등을 통해 INSERT 쿼리를 실행할 수 있습니다. 벡터 DB 적재(임베딩): 리뷰 전문, 상품 설명, 블로그 글 등 분석에 참고할 문서들을 수집하여 벡터화하여 Pinecone에 저장합니다. 우선 OpenAI Embedding API 등을 사용해 텍스트 임베딩 벡터(예: 1536차원)를 얻습니다. 그런 다음 Pinecone에서 미리 만든 Index에 upsert합니다. LangChain의 Pinecone.from_documents(documents, embedding_model) 기능을 활용하면 문서 리스트를 주는 것만으로 임베딩 및 Pinecone 저장을 수행해 줍니다 medium.com . Pinecone Index는 고유명으로 생성되며, 미리 Pinecone 프로젝트에서 Index 이름과 차원 등을 설정하거나 LangChain 코드로도 생성 가능합니다. 기본 흐름은 다음과 같습니다: import pinecone from langchain_pinecone import PineconeVectorStore from langchain_openai import OpenAIEmbeddings pinecone.init(api_key=PINECONE_API_KEY, environment=PINECONE_ENV) # API 키로 초기화:contentReference[oaicite:9]{index=9} index_name = "fashion-men-officecasual" if not pinecone.list_indexes() or index_name not in pinecone.list_indexes(): pinecone.create_index(index_name, dimension=1536) # 임베딩 차원에 맞게 Index 생성 index = pinecone.Index(index_name) vector_store = PineconeVectorStore(index=index, embedding=OpenAIEmbeddings(model="text-embedding-ada-002")) # 문서들을 임베딩 후 벡터 DB에 추가 vector_store.add_documents(documents_list) 위 코드에서 보듯 Pinecone을 사용하려면 API 키 및 환경명이 필요하며, 파이썬 코드에서 pinecone.init()으로 이를 설정합니다. Pinecone API 키는 보안 상 환경변수에 저장해 불러오는 것이 좋습니다 python.langchain.com . 이후 임베딩에는 OpenAI의 엔드포인트를 사용하고 있어 별도의 OpenAI API 키도 필요합니다. 2. 질의 처리 및 LLM 모듈 SQL 조회 서브모듈: 이 모듈은 입력된 자연어 질문이 통계 수치나 목록을 요구할 경우, 내부적으로 SQL 쿼리를 생성/실행하는 역할을 합니다. LangChain의 SQLDatabaseChain을 사용하면 간단한 질의응답은 자동으로 SQL을 만들어 실행해주지만, 여기서는 좀 더 제어가 필요한 경우 SQL Agent를 활용합니다. SQL Agent는 LLM에게 DB 스키마 정보를 주고, 필요한 경우 여러 단계의 SQL 실행도 계획할 수 있게 합니다. 예를 들어, *“무신사에서 2023년에 가장 많이 판매된 상위 5개 브랜드”*라는 질문에 대해 에이전트는 먼저 “판매량 상위 5개 브랜드”를 SELECT하는 SQL을 실행하고, 결과를 받아 다시 해당 브랜드들의 평균 리뷰 점수를 다른 테이블에서 조회하는 두 번째 SQL을 실행하도록 사고(chain-of-thought) 할 수 있습니다. 이러한 SQL 에이전트는 LangChain에서 create_sql_agent 함수로 초기화하며, OpenAI LLM과 DB 연결 객체를 인자로 줍니다 medium.com . SQL 실행 결과는 파이썬 객체나 판다스 DataFrame으로 받아지며, 이후 LLM에게 전달할 프롬프트에 삽입하거나, 바로 그래프로 시각화할 데이터로 사용됩니다. 벡터 검색 서브모듈: 이 모듈은 텍스트 기반 질문 혹은 SQL로는 답하기 어려운 서술형 질문에 대응합니다. Pinecone에 질의어의 임베딩을 생성한 뒤 유사도 검색으로 상위 N개 문서를 가져옵니다. LangChain에서는 vector_store.as_retriever()로 Retriever 인터페이스를 얻은 뒤 retriever.get_relevant_documents(query) 형태로 구현할 수 있습니다. 혹은 LangGraph를 쓴다면, Retriever 노드 함수를 정의하여 vector_store.as_retriever().invoke(query)로 결과를 가져오게 할 수 있습니다 medium.com medium.com . 검색된 문서 조각들은 그대로 LLM의 컨텍스트로 사용하거나, 필요하면 추가 전처리(예: 요약, 랭킹)를 합니다. 추가로, 멀티모달 분석이 필요하면 이미지 임베딩이나 표 데이터에 대한 벡터 검색도 확장할 수 있지만, 본 프로젝트 범위에서는 텍스트에 집중합니다. 질의 라우팅 및 결합: 앞서 언급했듯이, 질문의 성격에 따라 SQL과 벡터 경로를 선택 또는 결합합니다. 간단한 방법은 키워드 기반으로 질문을 분류하는 것입니다. 실제 구현 예시로, 한 챗봇에서는 “salary, department, average” 같은 단어가 있으면 SQL을, 그렇지 않으면 RAG를 선택하도록 했습니다 medium.com . 우리 시스템에서는 “판매량, 순위, 수치” 등이 있으면 SQL 우선, “리뷰, 평점, 이유, 장점” 등이 있으면 RAG 우선으로 정합니다. 라우팅은 별도 모듈 (route_query)로 구현하여 유지보수성을 높입니다. 한편, 복합질문 (예: “1위 브랜드는? 또한 그 브랜드 리뷰에서 언급되는 장점은?”)은 SQL과 벡터 검색을 모두 수행해야 하므로, 이를 조합한 하이브리드 체인을 설계합니다. LangGraph를 활용하면 이러한 다단계 워크플로우를 노드들의 연결로 모델링할 수 있습니다: 예를 들어, Node1에서 SQL 실행 → Node2에서 결과를 사용해 벡터 검색 → Node3에서 둘 다의 정보를 포함해 LLM 답변 생성, 식으로 그래프를 구성합니다. 조건부 로직도 가능하여, 특정 노드의 출력에 따라 경로를 분기하는 형태도 지원됩니다 (예: SQL 결과에 데이터가 없으면 다른 경로 선택 등). 이러한 LangGraph 기반 설계는 에이전트의 동작을 사람이 검증하고 제어하기에 유용합니다. LLM 프롬프트 구성 및 호출: 최종적으로 LLM에게 보낼 프롬프트를 구성합니다. 프롬프트 템플릿 예시는 다음과 같습니다: 시스템: 당신은 한국 온라인 쇼핑 데이터 분석 전문가입니다. 사용자 질문: {사용자 질문 내용} [배경 데이터] {컨텍스트 데이터: 예를 들어 SQL 조회 결과 요약, 유사한 리뷰 내용 발췌 등} 위 내용을 바탕으로 사용자 질문에 대해 전문적인 분석 결과를 한국어로 답하세요. 여기에 {컨텍스트 데이터} 부분에 SQL 숫자 결과나 텍스트 조각을 삽입합니다. LLM 호출은 OpenAI API를 사용하며, Python 코드에서는 openai.ChatCompletion.create() 또는 LangChain의 ChatOpenAI 객체를 통해 수행합니다. OpenAI API 키는 사전에 설정해두어야 하며, 환경 변수 OPENAI_API_KEY로 관리합니다 medium.com . 예시 코드: import openai openai.api_key = OPENAI_API_KEY response = openai.ChatCompletion.create( model="gpt-4", messages=[ {"role": "system", "content": system_prompt}, {"role": "user", "content": user_query_with_context} ] ) answer_text = response['choices'][0]['message']['content'] LangChain을 사용하면 ChatOpenAI 객체 생성 시 API 키를 자동으로 불러오도록 환경변수를 쓰거나, 인자로 openai_api_key를 줄 수 있습니다. GPT-4 모델을 기본으로 하나, 필요에 따라 gpt-3.5-turbo로 교체해 속도/비용 최적화도 가능합니다. LLM 응답이 오면, 후처리 모듈을 통해 응답 내에 민감정보 노출이나 금칙어가 없는지 점검하고, 그래프 그리기 위한 데이터 포맷이 포함되었는지 확인합니다. 3. 응답 시각화 및 프론트엔드 모듈 텍스트 응답 표시: LLM이 생성한 최종 분석 답변 텍스트는 UI에 바로 렌더링됩니다. HTML로 변환하여 문단 단위로 보여주거나, 중요한 키워드는 볼드/색상 강조를 할 수 있습니다. 한국어 답변이 자연스럽게 나오도록 프롬프트 단계에서 모델 역할지시를 했기 때문에 추가 후편집은 최소화합니다. 데이터 테이블 표시: SQL 질의 결과나 통계 수치가 있는 경우, 표 형태로 함께 보여줍니다. Streamlit에서는 st.dataframe(df)만으로 데이터프레임을 표로 나타낼 수 있고 필터링도 제공합니다. React라면 Ant Design의 Table 컴포넌트 등을 활용합니다. 예를 들어 “2023 월별 판매량” 질문 시 [월, 판매량] 12개의 행을 가진 표를 제공합니다. 그래프 그리기: 차트가 유용한 질문(추이, 비교 등)의 경우 결과 데이터로 라인 차트, 바 차트 등을 그립니다. Streamlit은 st.line_chart에 데이터프레임이나 리스트를 넘기면 간단히 그래프를 그려주므로 백엔드에서 수치만 넘기면 됩니다. React의 경우 Chart.js로 구현했다면, 백엔드가 넘겨준 데이터 배열을 기반으로 <Line data={...} /> 같은 컴포넌트를 렌더링합니다. 한 걸음 더 나아가, 백엔드에서 Matplotlib로 이미지를 생성해 바이너리로 보내줄 수도 있지만, 이러면 인터랙티브 기능이 떨어지므로 실시간 상호작용이 필요 없다면 이미지 전송도 고려합니다. 사용자에게 더 풍부한 경험을 주기 위해, 특정 차트 요소(예: 막대를 클릭하면 해당 브랜드 상세 리뷰 보기)가 연동되도록 기능을 확장할 수도 있습니다. 자연어 질의 인터페이스: UI 상단에 한 줄 짜리 질문 입력 폼(텍스트 필드와 “분석하기” 버튼)을 제공하고, 사용자가 입력을 완료하면 바로 결과 패널로 스크롤되도록 UX를 설계합니다. 지난 질문과 답변 히스토리를 보여줘 대화 형식으로 진행할 수도 있지만, 일반적으로는 독립적인 질의로 간주합니다. 그러나 사용자가 추가로 후속 질문(예: “그 브랜드의 다른 카테고리 성과는?”)을 할 수 있으므로, 세션 상태로 이전 답을 참고하도록 하면 좋습니다. LangChain에서는 대화 히스토리를 관리하여 프롬프트에 포함할 수 있으나, 초기 버전에서는 단일 질문-답변에 집중합니다. API 키 및 외부 서비스 연동 이 프로젝트에서는 여러 외부 서비스의 API를 사용하므로, 각 API 키 관리와 연동 방식을 명시합니다: OpenAI API 키: OpenAI의 GPT-4를 사용하기 위해 필요합니다. OpenAI 계정에서 발급받은 비밀 키를 서버 환경변수 OPENAI_API_KEY에 저장해 두고 사용합니다 (또는 .env 파일에 저장 후 로드). 이 키는 백엔드 서버 프로세스 시작 시 os.environ을 통해 읽어들이며, LangChain/OpenAI 라이브러리가 자동으로 참조할 수 있도록 합니다 medium.com . OpenAI API 호출 시에는 해당 키를 HTTP Authorization 헤더에 포함하거나, openai 라이브러리의 전역변수로 설정합니다. 주의: 키는 절대 클라이언트 측에 노출되지 않도록 백엔드에서만 사용합니다. Pinecone API 키 및 환경: Pinecone에 벡터를 upsert/query하려면 API Key와 환경(Environment) 이름이 필요합니다. Pinecone 웹 콘솔에서 Index를 만들면 키와 환경이 주어집니다. 이를 백엔드 서버의 환경변수 PINECONE_API_KEY, PINECONE_ENVIRONMENT 등에 저장합니다. 파이썬 코드에서 pinecone.init(api_key=..., environment=...)로 초기화하며, 성공하면 pinecone.Index()를 통해 인덱스 객체에 접근합니다 python.langchain.com python.langchain.com . LangChain 통합을 쓰는 경우 PineconeVectorStore 초기화 시 embedding 모델과 index 객체를 넘깁니다. 또한 Pinecone은 요금제에 따라 용량/쿼리 비용이 발생하므로, 유사도 임계값을 튜닝해 불필요한 벡터 검색을 줄이고, 주기적으로 사용하지 않는 임베딩은 삭제하는 등의 관리가 필요합니다. 네이버 쇼핑 검색 API: 네이버 개발자센터에서 애플리케이션을 등록해 Client ID와 Client Secret을 발급받아야 합니다. 이 값들도 환경변수 또는 별도 설정파일에 보관하고, API 호출시 HTTP 헤더에 포함시킵니다 developers.naver.com . 예를 들어, 위 코드에서 보인 것처럼 "X-Naver-Client-Id" 헤더에 ID를, "X-Naver-Client-Secret" 헤더에 시크릿을 넣어 requests.get을 호출합니다. 반환 JSON에는 items 리스트로 최대 100개의 상품 결과가 포함되며, 각 항목에 상품명, 가격, 카테고리, 이미지 링크, 상품 URL 등이 제공됩니다. 필요한 데이터만 추려서 사용하고, 너무 잦은 호출은 피하도록 합니다(호출 한도 초과 시 에러 응답). 기타 키/토큰: 쿠팡 Open API (파트너스)나 기타 플랫폼 API를 통합한다면 해당 API의 인증 방식에 맞게 키를 관리합니다. 예를 들어 쿠팡의 경우 Access Key / Secret Key를 쌍으로 발급받아 요청시 해시 서명 방식으로 사용해야 합니다. 이러한 추가적인 키도 .env에 두고 절대로 버전 관리 시스템에 노출되지 않도록 주의합니다. API 연동 방식: 모든 외부 API 호출은 백엔드에서 진행하며, 비동기 처리를 고려합니다. Python의 asyncio나 FastAPI의 비동기 경로 함수를 활용해 동시에 벡터 검색과 API 호출을 병렬로 수행하면 응답 속도를 높일 수 있습니다. 또한 외부 API 응답이 일정 시간 이상 지연되면 타임아웃을 걸어 백엔드 전체 응답이 늦어지지 않도록 합니다. 필요한 경우 실패한 API 호출에 대해 LLM이 없는 데이터로도 그럴듯한 답변을 이어갈 수 있게 프롬프트를 구성하거나, 사용자가 재시도할 수 있는 안내를 제공합니다. 샘플 코드 구조 아래는 주요 컴포넌트의 코드 구조 예시입니다 (일부 가상의 함수명과 축약 표현이 포함되어 있습니다): project/ ├── .env # API 키 및 DB 접속정보 (.env 파일, 환경변수로 로드) ├── data/ │ ├── static_data.csv # 정적 데이터 CSV 예시 │ └── ... ├── app.py # FastAPI 앱 진입점 (또는 Streamlit 앱 스크립트) ├── ingestion/ │ ├── fetch_api.py # 네이버 등 API 호출 및 응답 parsing 함수 │ └── load_data.py # CSV/JSON 읽어서 DB 및 벡터DB에 적재 ├── models/ │ ├── schema.sql # DB 테이블 생성 SQL 스크립트 │ └── orm_models.py # (선택) SQLAlchemy ORM 클래스 정의 ├── vectorstore/ │ ├── embeddings.py # 임베딩 생성 함수 (OpenAI Embeddings 호출 등) │ └── pinecone_client.py # Pinecone 연결 및 쿼리 함수 ├── qa_engine/ │ ├── router.py # 질의 라우팅 (SQL vs Vector vs Hybrid 결정) │ ├── sql_query.py # SQL Agent 실행 또는 직접 SQLChain 호출 │ ├── vector_query.py # 벡터 검색 수행 (Pinecone retriever) │ ├── prompt_template.txt # LLM 프롬프트 예시 (템플릿 파일 또는 하드코딩 가능) │ └── llm_chain.py # LangChain으로 LLM 호출 및 최종 답 생성 └── routes/ └── query_api.py # FastAPI 라우트 정의 (POST /query 등 엔드포인트) 주요 코드 흐름: FastAPI 경로 함수 query_api.py에서 /query POST 요청을 받으면, 질문 텍스트를 qa_engine.router.route_query()에 넘겨 어떤 경로로 처리할지 결정합니다. 예를 들어 route_query가 "sql"을 리턴하면 sql_query.run(question)을 호출하고, "vector"를 리턴하면 vector_query.run(question)을 호출하며, "hybrid"일 경우 두 함수를 모두 호출하거나 LangChain의 멀티에이전트를 사용합니다. sql_query.run 내에서는 create_sql_agent로 생성해둔 LangChain 에이전트를 사용하여 agent.run(question) 형태로 LLM이 SQL을 실행하도록 합니다. 또는 간단히 할 때는 db_chain = SQLDatabaseChain(...)을 미리 만들어 db_chain.run(question)으로 실행해도 됩니다. 한편 vector_query.run은 Pinecone에서 유사도 상위 K개 문서를 가져와, 그 내용을 하나의 문자열로 합칩니다 (예: 각 문서 내용을 줄바꿈으로 구분하여 연결). 그리고 나서 llm_chain.py의 함수를 호출해 프롬프트에 SQL 결과와 문서 내용을 모두 채워 넣고 OpenAI API로 답변 생성을 합니다. llm_chain.py에서는 LangChain의 LLMChain 혹은 AgentExecutor를 사용할 수 있습니다. 예를 들어: from langchain import LLMChain from langchain_core.prompts import PromptTemplate from langchain_openai import ChatOpenAI template = PromptTemplate.from_template(prompt_text) # prompt_text는 미리 정의된 텍스트 llm = ChatOpenAI(model="gpt-4", temperature=0, openai_api_key=OPENAI_API_KEY) chain = LLMChain(llm=llm, prompt=template) final_answer = chain.run({ "question": user_question, "sql_result": sql_result_text, "context": retrieved_text }) 위와 같이 LangChain LLMChain을 쓰면 프롬프트 템플릿의 {question}, {sql_result}, {context} 자리에 우리가 넘긴 값들을 채워 GPT-4에게 보내고 응답을 받아줍니다. 이렇게 얻은 final_answer는 JSON 응답 객체에 담겨 프론트엔드로 보내집니다. (추가로, sql_result 자체가 표일 경우 답변에 포함하거나, context에 포함된 문서 출처를 링크로 제공하는 등 확장 가능) FastAPI 예시: query_api.py에서는 FastAPI 의존성 주입으로 DB 세션이나 Pinecone 클라이언트를 가져오고, 엔드포인트 함수에서 위의 qa_engine 모듈들을 호출합니다. 간단한 예: from fastapi import APIRouter from pydantic import BaseModel router = APIRouter() class QueryRequest(BaseModel): question: str @router.post("/query") async def query_endpoint(req: QueryRequest): question = req.question route = route_query(question) if route == "sql": answer, table_data = handle_sql_query(question) # table_data: 판다스 DF 또는 리스트 elif route == "vector": answer = handle_vector_query(question) table_data = None else: answer, table_data = handle_hybrid_query(question) # 필요시 answer와 data에서 시각화 정보를 추출하거나 가공 return {"answer": answer, "data": table_data} FastAPI 서버는 CORS 세팅을 해서 React 프론트엔드에서 AJAX로 호출할 수 있게 하고, 인증 등이 필요없도록 일단 공개 API로 둡니다 (내부 서비스용이므로). Streamlit 예시: Streamlit을 쓰는 경우 streamlit run app.py로 실행하며, app.py 내에서 위 qa_engine의 함수를 직접 호출합니다. Streamlit에서는 st.text_input으로 질문을 받고, 버튼 클릭 시 answer = qa_engine.answer_question(user_input) 같은 함수를 호출하여 답을 얻고, st.write(answer)와 st.bar_chart(data) 등으로 결과를 출력합니다. 상태 유지를 위해 st.session_state를 활용하여 이전 차트나 응답을 저장할 수도 있습니다.
+import pinecone
+from langchain_openai import OpenAIEmbeddings
+from langchain_pinecone import PineconeVectorStore
+
+pinecone.init(api_key=os.getenv("PINECONE_API_KEY"),
+              environment=os.getenv("PINECONE_ENVIRONMENT"))
+index_name = "mens-fashion-rag"
+# (사전 생성 가정) index = pinecone.Index(index_name)
+emb = OpenAIEmbeddings()  # 모델·차원은 최신 문서 확인(확실하지 않음)
+store = PineconeVectorStore(index_name=index_name, embedding=emb)
+store.add_texts(["리뷰 텍스트..."], metadatas=[{"platform": "musinsa"}])
+
+
+질의 라우팅(아주 단순 규칙)
+
+def route(query:str)->str:
+    q = query.lower()
+    if any(k in q for k in ["판매","순위","가격","추이","평균","최저"]):
+        return "sql"
+    if any(k in q for k in ["리뷰","이유","장점","단점","후기"]):
+        return "rag"
+    return "hybrid"
+
+12) 참고·출처(요약 링크)
+
+주의: 아래 링크의 세부 수치/한도는 변동 가능(확실하지 않음). 실제 사용 전 최신 문서 확인 필요.
+
+통계청 온라인쇼핑 동향: https://kosis.kr
+ / https://kostat.go.kr
+
+네이버 데이터랩/오픈API: https://datalab.naver.com
+ / https://developers.naver.com
+
+무신사(랭킹/스토어): https://www.musinsa.com
+
+쿠팡 파트너스: https://partners.coupang.com
+
+Apify(크롤러 예시): https://apify.com
+
+KDX 한국데이터거래소: https://www.kdx.kr
+
+Pinecone: https://www.pinecone.io
+
+LangChain/LangGraph: https://python.langchain.com
+ / https://langchain-ai.github.io/langgraph/
+
+Google Trends: https://trends.google.com
